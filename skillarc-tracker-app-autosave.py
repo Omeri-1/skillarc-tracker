@@ -514,13 +514,38 @@ with left:
                 "Student work", placeholder="e.g. d/dx sin(x²) = cos(x²)", height=76
             )
             with st.expander("Or use a photo of the work"):
-                camera_photo = st.camera_input("Take a photo")
+                # The camera stays off until the user asks for it.
+                # It only opens on the button click, and it closes
+                # again the moment a photo is taken.
+                if st.session_state.get("photo_bytes"):
+                    st.image(st.session_state["photo_bytes"], width=260)
+                    if st.button("Remove photo"):
+                        st.session_state.pop("photo_bytes", None)
+                        st.session_state.pop("photo_type", None)
+                        st.rerun()
+                elif st.session_state.get("camera_open"):
+                    camera_photo = st.camera_input("Take a photo")
+                    if camera_photo is not None:
+                        st.session_state["photo_bytes"] = camera_photo.getvalue()
+                        st.session_state["photo_type"] = (
+                            camera_photo.type or "image/jpeg"
+                        )
+                        st.session_state["camera_open"] = False
+                        st.rerun()
+                    if st.button("Close camera"):
+                        st.session_state["camera_open"] = False
+                        st.rerun()
+                else:
+                    if st.button("Open camera"):
+                        st.session_state["camera_open"] = True
+                        st.rerun()
                 uploaded_photo = st.file_uploader(
                     "Or upload a photo", type=["png", "jpg", "jpeg"]
                 )
-                photo_file = camera_photo or uploaded_photo
-                if photo_file is not None:
-                    st.image(photo_file, width=260)
+                if uploaded_photo is not None and not st.session_state.get(
+                    "photo_bytes"
+                ):
+                    st.image(uploaded_photo, width=260)
             with st.expander("Hint settings"):
                 temperature = st.slider(
                     "Temperature",
@@ -533,13 +558,25 @@ with left:
             if st.button("Get a hint from Gemini", type="primary"):
                 if not api_key:
                     st.warning("Add your API key first. Get a free one at https://aistudio.google.com")
-                elif not student_work.strip() and photo_file is None:
+                elif (
+                    not student_work.strip()
+                    and not st.session_state.get("photo_bytes")
+                    and uploaded_photo is None
+                ):
                     st.warning("Write the student work or add a photo first, so Gemini has something to look at.")
                 else:
                     problem_label = student_work.strip() or "photo of student work"
                     photo = None
-                    if photo_file is not None:
-                        photo = (photo_file.getvalue(), photo_file.type or "image/jpeg")
+                    if st.session_state.get("photo_bytes"):
+                        photo = (
+                            st.session_state["photo_bytes"],
+                            st.session_state.get("photo_type", "image/jpeg"),
+                        )
+                    elif uploaded_photo is not None:
+                        photo = (
+                            uploaded_photo.getvalue(),
+                            uploaded_photo.type or "image/jpeg",
+                        )
                     with st.spinner("Asking Gemini..."):
                         try:
                             answer = get_hint(
