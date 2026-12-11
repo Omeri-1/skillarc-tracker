@@ -381,7 +381,7 @@ st.set_page_config(page_title="SkillArc tracker", page_icon="📈", layout="wide
 st.markdown(
     """
     <style>
-    .block-container { padding-top: 1.1rem; padding-left: 2rem; padding-right: 2rem; }
+    .block-container { padding-top: 2.4rem; padding-left: 2rem; padding-right: 2rem; }
     html { font-size: 14px; }
     [data-testid="stVerticalBlock"] { gap: 0.55rem; }
     [data-testid="stMetricValue"] { font-size: 1.45rem; }
@@ -402,6 +402,14 @@ st.markdown(
     button[kind="primary"] {
         background-color: #3d6fb4;
         border-color: #3d6fb4;
+        color: #ffffff;
+    }
+    button[kind="primary"]:hover,
+    button[kind="primary"]:active,
+    button[kind="primary"]:focus {
+        background-color: #2e9e77;
+        border-color: #2e9e77;
+        color: #ffffff;
     }
     </style>
     """,
