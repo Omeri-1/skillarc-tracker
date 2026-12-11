@@ -381,14 +381,23 @@ st.set_page_config(page_title="SkillArc tracker", page_icon="📈", layout="wide
 st.markdown(
     """
     <style>
-    .block-container { padding-top: 2.2rem; }
+    .block-container { padding-top: 1.1rem; padding-left: 2rem; padding-right: 2rem; }
+    html { font-size: 14px; }
+    [data-testid="stVerticalBlock"] { gap: 0.55rem; }
+    [data-testid="stMetricValue"] { font-size: 1.45rem; }
+    [data-testid="stMetricLabel"] { font-size: 0.85rem; }
     [data-testid="stMetric"] {
         background: rgba(120, 140, 180, 0.10);
         border-radius: 10px;
-        padding: 0.7rem 0.9rem;
+        padding: 0.45rem 0.8rem;
     }
-    [data-testid="stProgress"] > div > div {
-        background-color: #3fae8a;
+    [data-testid="stProgress"] div[role="progressbar"] > div,
+    [data-testid="stProgressBar"] > div {
+        background-color: #3fae8a !important;
+    }
+    [data-testid="stSlider"] div[role="slider"] {
+        background-color: #3d6fb4 !important;
+        border-color: #3d6fb4 !important;
     }
     button[kind="primary"] {
         background-color: #3d6fb4;
@@ -411,7 +420,7 @@ def banner(text, kind):
     }
     st.markdown(
         f'<div style="background:{colours[kind]}; border-radius:8px; '
-        f'padding:0.55rem 0.8rem; margin:0.35rem 0;">{text}</div>',
+        f'padding:0.4rem 0.7rem; margin:0.25rem 0;">{text}</div>',
         unsafe_allow_html=True,
     )
 
@@ -423,17 +432,16 @@ def section_title(text, colour, tint):
     # patterns, purple for adding, grey for the table.
     st.markdown(
         f'<div style="border-left:5px solid {colour}; background:{tint}; '
-        f'border-radius:6px; padding:0.45rem 0.8rem; margin-bottom:0.6rem; '
-        f'font-size:1.35rem; font-weight:700;">{text}</div>',
+        f'border-radius:6px; padding:0.32rem 0.7rem; margin-bottom:0.45rem; '
+        f'font-size:1.08rem; font-weight:700;">{text}</div>',
         unsafe_allow_html=True,
     )
 
 
-st.title("SkillArc tracker")
+st.markdown("## SkillArc tracker")
 st.caption(
-    "The Gem forgets everything when the chat ends. This is the memory. "
-    "Save each attempt, and it tells you when the same error keeps coming back, "
-    "and where the student is growing."
+    "The Gem forgets. This is the memory: every attempt saved, "
+    "patterns flagged, growth on the scoreboard."
 )
 
 db = connect()
@@ -453,8 +461,8 @@ m1, m2, m3, m4 = st.columns(4)
 m1.metric("Attempts saved", total_attempts)
 m2.metric(
     "Got right",
-    f"{total_right} of {total_attempts}",
-    f"{(total_right / total_attempts):.0%}" if total_attempts else None,
+    f"{total_right} of {total_attempts}"
+    + (f" ({total_right / total_attempts:.0%})" if total_attempts else ""),
 )
 m3.metric("Patterns flagged", patterns)
 m4.metric("Students", students_count)
@@ -464,10 +472,7 @@ left, right = st.columns([1.1, 1], gap="large")
 with left:
     with st.container(border=True):
         section_title("Ask Gemini for a hint", "#5a8cd6", "rgba(90,140,214,0.12)")
-        st.caption(
-            "Type in the student's work. Gemini answers with a hint, names the "
-            "error, and the app saves the attempt by itself. You stay the checker."
-        )
+        st.caption("Hint only, never the answer. The attempt saves by itself.")
         flash = st.session_state.pop("flash", None)
         if flash:
             st.success(flash)
@@ -478,25 +483,24 @@ with left:
             )
         else:
             api_key = os.environ.get("GEMINI_API_KEY") or ""
-            if api_key:
-                st.caption("Key found.")
-            else:
+            if not api_key:
                 api_key = st.text_input(
                     "Gemini API key",
                     type="password",
                     help="Paste your key here. It is only used while the app runs, never saved. Get a free key at https://aistudio.google.com",
                 )
             student_work = st.text_area(
-                "Student work", placeholder="e.g. d/dx sin(x²) = cos(x²)"
+                "Student work", placeholder="e.g. d/dx sin(x²) = cos(x²)", height=76
             )
-            temperature = st.slider(
-                "Temperature",
-                0.0,
-                1.0,
-                0.0,
-                0.1,
-                help="0 is steady and predictable. 1 is varied and surprising. Try the same work at 0 and at 1 and watch the answer change.",
-            )
+            with st.expander("Hint settings"):
+                temperature = st.slider(
+                    "Temperature",
+                    0.0,
+                    1.0,
+                    0.0,
+                    0.1,
+                    help="0 is steady and predictable. 1 is varied and surprising. Try the same work at 0 and at 1 and watch the answer change.",
+                )
             if st.button("Get a hint from Gemini", type="primary"):
                 if not api_key:
                     st.warning("Add your API key first. Get a free one at https://aistudio.google.com")
@@ -586,55 +590,8 @@ with left:
                 st.session_state["flash"] = "Saved as a success: got it right after 1 hint."
                 st.rerun()
 
-with right:
-    with st.container(border=True):
-        section_title("Scoreboard", "#3fae8a", "rgba(63,174,138,0.12)")
-        st.caption("Each topic, how many tries, how many right, and the trend.")
-        students = [row[0] for row in db.execute("SELECT DISTINCT student FROM attempts").fetchall()]
-        score_student = st.selectbox("Student", students or ["Maya"])
-        board = scoreboard(db, score_student)
-        banner(focus_next(board), "focus")
-        for topic, total, right_count, share, trend in board:
-            st.write(f"**{topic}** — {right_count} right out of {total} ({share:.0%}). {trend}.")
-            st.progress(share)
-        # Signal one, second half: the average hints on
-        # successes. A high number means the student leans on
-        # hints even when they get there.
-        hint_rows = db.execute(
-            "SELECT AVG(hints_needed) FROM attempts WHERE student = ? AND correct = 1",
-            (score_student,),
-        ).fetchone()[0]
-        if hint_rows is None:
-            st.write("No successes saved yet, so hints-before-right has nothing to average.")
-        else:
-            st.write(f"On the work they got right, they needed {hint_rows:.1f} hints on average.")
-
-    with st.container(border=True):
-        section_title("What keeps coming back", "#dea84a", "rgba(222,168,74,0.12)")
-        shapes = get_error_shapes(db)
-        for error, count in get_counts(db):
-            problems = shapes.get(error, 1)
-            if count >= 3:
-                # Three times is the line: "you missed this" has
-                # to become "you missed this again".
-                banner(f"{error}: {count} times. This is the pattern.", "pattern")
-                st.write("This is the tweak they keep missing. This is the knowledge to strengthen.")
-            elif count == 2:
-                banner(f"{error}: {count} times. Watch this one, it came back.", "watch")
-            else:
-                banner(f"{error}: {count} time. New so far.", "new")
-            if problems >= 2:
-                st.caption(f"Same error on {problems} different problems, so it is coming back in new forms.")
-
-below_left, below_right = st.columns([1, 1.4], gap="large")
-
-with below_left:
     with st.container(border=True):
         section_title("Add an attempt", "#9a7fd4", "rgba(154,127,212,0.12)")
-        st.caption(
-            "The old way still works. Use it when there is no hint to ask "
-            "for, or to record a success."
-        )
         student = st.text_input("Student", value="Maya")
         problem = st.text_input("Problem", placeholder="e.g. derivative of cos x")
         topic_choice = st.selectbox("Topic", TOPICS)
@@ -677,7 +634,45 @@ with below_left:
                 st.session_state["flash"] = "Saved."
                 st.rerun()
 
-with below_right:
+with right:
+    with st.container(border=True):
+        section_title("Scoreboard", "#3fae8a", "rgba(63,174,138,0.12)")
+        students = [row[0] for row in db.execute("SELECT DISTINCT student FROM attempts").fetchall()]
+        score_student = st.selectbox("Student", students or ["Maya"])
+        board = scoreboard(db, score_student)
+        banner(focus_next(board), "focus")
+        for topic, total, right_count, share, trend in board:
+            st.write(f"**{topic}** — {right_count} right out of {total} ({share:.0%}). {trend}.")
+            st.progress(share)
+        # Signal one, second half: the average hints on
+        # successes. A high number means the student leans on
+        # hints even when they get there.
+        hint_rows = db.execute(
+            "SELECT AVG(hints_needed) FROM attempts WHERE student = ? AND correct = 1",
+            (score_student,),
+        ).fetchone()[0]
+        if hint_rows is None:
+            st.write("No successes saved yet, so hints-before-right has nothing to average.")
+        else:
+            st.write(f"On the work they got right, they needed {hint_rows:.1f} hints on average.")
+
+    with st.container(border=True):
+        section_title("What keeps coming back", "#dea84a", "rgba(222,168,74,0.12)")
+        shapes = get_error_shapes(db)
+        for error, count in get_counts(db):
+            problems = shapes.get(error, 1)
+            if count >= 3:
+                # Three times is the line: "you missed this" has
+                # to become "you missed this again".
+                banner(f"{error}: {count} times. This is the pattern.", "pattern")
+                st.write("This is the tweak they keep missing. This is the knowledge to strengthen.")
+            elif count == 2:
+                banner(f"{error}: {count} times. Watch this one, it came back.", "watch")
+            else:
+                banner(f"{error}: {count} time. New so far.", "new")
+            if problems >= 2:
+                st.caption(f"Same error on {problems} different problems, so it is coming back in new forms.")
+
     with st.container(border=True):
         section_title("All attempts", "#8a94a6", "rgba(138,148,166,0.12)")
         rows = get_attempts(db)
@@ -695,7 +690,7 @@ with below_right:
                 for s, p, e, d, t, c, h in rows
             ],
             width="stretch",
-            height=320,
+            height=230,
         )
         st.caption("Saved in skillarc_tracker.db, next to this file. The rows stay there. Days are Davidson time.")
 
