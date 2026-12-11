@@ -351,16 +351,29 @@ def split_hint_and_record(answer):
     return "\n".join(kept).strip(), error, topic
 
 
-def get_hint(api_key, student_work, temperature):
+def get_hint(api_key, student_work, temperature, photo=None):
     # The API call: the door to Gemini. The message is the
     # instructions first, then the student work. Temperature 0
     # means steady and predictable. Temperature 1 means varied
     # and surprising. Try the same work at 0 and at 1 and watch
     # the answer change.
     client = genai.Client(api_key=api_key)
+    if photo:
+        # A photo of handwritten work: Gemini reads the writing
+        # in the image first, then follows the same hint rules.
+        image_bytes, image_type = photo
+        contents = [
+            SKILLARC_INSTRUCTIONS
+            + "\n\nThe student work is in the photo. Read the handwriting "
+            "carefully, line by line, before you judge it."
+            + ("\n\nStudent note:\n" + student_work if student_work else ""),
+            types.Part.from_bytes(data=image_bytes, mime_type=image_type),
+        ]
+    else:
+        contents = SKILLARC_INSTRUCTIONS + "\n\nStudent work:\n" + student_work
     response = client.models.generate_content(
         model=MODEL_NAME,
-        contents=SKILLARC_INSTRUCTIONS + "\n\nStudent work:\n" + student_work,
+        contents=contents,
         config=types.GenerateContentConfig(temperature=temperature),
     )
     return response.text
@@ -500,6 +513,14 @@ with left:
             student_work = st.text_area(
                 "Student work", placeholder="e.g. d/dx sin(x²) = cos(x²)", height=76
             )
+            with st.expander("Or use a photo of the work"):
+                camera_photo = st.camera_input("Take a photo")
+                uploaded_photo = st.file_uploader(
+                    "Or upload a photo", type=["png", "jpg", "jpeg"]
+                )
+                photo_file = camera_photo or uploaded_photo
+                if photo_file is not None:
+                    st.image(photo_file, width=260)
             with st.expander("Hint settings"):
                 temperature = st.slider(
                     "Temperature",
@@ -512,12 +533,18 @@ with left:
             if st.button("Get a hint from Gemini", type="primary"):
                 if not api_key:
                     st.warning("Add your API key first. Get a free one at https://aistudio.google.com")
-                elif not student_work.strip():
-                    st.warning("Write the student work first, so Gemini has something to look at.")
+                elif not student_work.strip() and photo_file is None:
+                    st.warning("Write the student work or add a photo first, so Gemini has something to look at.")
                 else:
+                    problem_label = student_work.strip() or "photo of student work"
+                    photo = None
+                    if photo_file is not None:
+                        photo = (photo_file.getvalue(), photo_file.type or "image/jpeg")
                     with st.spinner("Asking Gemini..."):
                         try:
-                            answer = get_hint(api_key, student_work.strip(), temperature)
+                            answer = get_hint(
+                                api_key, student_work.strip(), temperature, photo=photo
+                            )
                             hint, error, topic = split_hint_and_record(answer)
                             st.session_state["last_hint"] = hint
                             if topic is None and error:
@@ -528,7 +555,7 @@ with left:
                                 row_id = add_attempt(
                                     db,
                                     "Maya",
-                                    student_work.strip(),
+                                    problem_label,
                                     error,
                                     topic=topic,
                                     correct=0,
@@ -536,7 +563,7 @@ with left:
                                 )
                                 st.session_state["last_saved_id"] = row_id
                                 st.session_state["last_saved_error"] = error
-                                st.session_state["last_saved_problem"] = student_work.strip()
+                                st.session_state["last_saved_problem"] = problem_label
                                 st.session_state["last_saved_topic"] = topic
                                 st.session_state["flash"] = f"Saved by itself: {error}."
                             else:
@@ -546,7 +573,7 @@ with left:
                                 row_id = add_attempt(
                                     db,
                                     "Maya",
-                                    student_work.strip(),
+                                    problem_label,
                                     "none — got it right",
                                     topic=topic,
                                     correct=1,
@@ -554,7 +581,7 @@ with left:
                                 )
                                 st.session_state["last_saved_id"] = row_id
                                 st.session_state["last_saved_error"] = "none — got it right"
-                                st.session_state["last_saved_problem"] = student_work.strip()
+                                st.session_state["last_saved_problem"] = problem_label
                                 st.session_state["last_saved_topic"] = topic
                                 st.session_state["flash"] = "Saved by itself: correct."
                             # Redraw the page, so the numbers at the
