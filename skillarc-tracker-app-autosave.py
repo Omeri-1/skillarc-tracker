@@ -1,4 +1,4 @@
-# SkillArc tracker — growth view (version 2)
+# SkillArc tracker — dashboard (version 3)
 # Omeri Irakoze, Dec 10 2026
 #
 # What this is, in plain words:
@@ -367,11 +367,70 @@ def get_hint(api_key, student_work, temperature):
 
 
 # --- The page ---
+#
+# Dashboard layout (version 3): one wide page, no long scroll.
+# Left side is the work: ask Gemini, check the saved label.
+# Right side is the dashboard: scoreboard on top, patterns
+# under it, both visible without scrolling. The manual form
+# and the full table sit below, side by side.
 
-st.set_page_config(page_title="SkillArc tracker", page_icon="📈", layout="centered")
+st.set_page_config(page_title="SkillArc tracker", page_icon="📈", layout="wide")
+
+# A little breathing room taken back at the top, so the
+# dashboard starts high on the page.
+st.markdown(
+    """
+    <style>
+    .block-container { padding-top: 2.2rem; }
+    [data-testid="stMetric"] {
+        background: rgba(120, 140, 180, 0.10);
+        border-radius: 10px;
+        padding: 0.7rem 0.9rem;
+    }
+    [data-testid="stProgress"] > div > div {
+        background-color: #3fae8a;
+    }
+    button[kind="primary"] {
+        background-color: #3d6fb4;
+        border-color: #3d6fb4;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+def banner(text, kind):
+    # Soft coloured strip. Softer than the built in red, so it
+    # stays readable, and it works on light and dark pages.
+    colours = {
+        "pattern": "rgba(214, 90, 90, 0.16)",
+        "watch": "rgba(222, 168, 74, 0.16)",
+        "new": "rgba(90, 140, 214, 0.16)",
+        "focus": "rgba(90, 180, 140, 0.16)",
+    }
+    st.markdown(
+        f'<div style="background:{colours[kind]}; border-radius:8px; '
+        f'padding:0.55rem 0.8rem; margin:0.35rem 0;">{text}</div>',
+        unsafe_allow_html=True,
+    )
+
+
+def section_title(text, colour, tint):
+    # A coloured bar on the left and a soft tint behind the
+    # words. Each part of the page gets its own colour:
+    # blue for the work, teal for the dashboard, amber for
+    # patterns, purple for adding, grey for the table.
+    st.markdown(
+        f'<div style="border-left:5px solid {colour}; background:{tint}; '
+        f'border-radius:6px; padding:0.45rem 0.8rem; margin-bottom:0.6rem; '
+        f'font-size:1.35rem; font-weight:700;">{text}</div>',
+        unsafe_allow_html=True,
+    )
+
 
 st.title("SkillArc tracker")
-st.write(
+st.caption(
     "The Gem forgets everything when the chat ends. This is the memory. "
     "Save each attempt, and it tells you when the same error keeps coming back, "
     "and where the student is growing."
@@ -381,220 +440,263 @@ db = connect()
 setup(db)
 seed(db)
 
-st.header("Ask Gemini for a hint")
-st.write(
-    "Type in the student's work. The app sends it to Gemini with "
-    "the Gem's instructions. Gemini answers with a hint, names the "
-    "error on the last line, and the app saves the attempt by itself. "
-    "If the saved label is wrong, fix it below. You stay the checker."
-)
-if not GENAI_AVAILABLE:
-    st.warning(
-        "The Gemini step needs one more install. In Terminal, run: "
-        "pip3 install google-genai — then restart the app."
-    )
-else:
-    api_key = os.environ.get("GEMINI_API_KEY") or ""
-    if api_key:
-        st.caption("Key found.")
-    else:
-        api_key = st.text_input(
-            "Gemini API key",
-            type="password",
-            help="Paste your key here. It is only used while the app runs, never saved. Get a free key at https://aistudio.google.com",
-        )
-    student_work = st.text_area(
-        "Student work", placeholder="e.g. d/dx sin(x²) = cos(x²)"
-    )
-    temperature = st.slider(
-        "Temperature",
-        0.0,
-        1.0,
-        0.0,
-        0.1,
-        help="0 is steady and predictable. 1 is varied and surprising. Try the same work at 0 and at 1 and watch the answer change.",
-    )
-    if st.button("Get a hint from Gemini"):
-        if not api_key:
-            st.warning("Add your API key first. Get a free one at https://aistudio.google.com")
-        elif not student_work.strip():
-            st.warning("Write the student work first, so Gemini has something to look at.")
-        else:
-            with st.spinner("Asking Gemini..."):
-                try:
-                    answer = get_hint(api_key, student_work.strip(), temperature)
-                    hint, error, topic = split_hint_and_record(answer)
-                    st.write(hint)
-                    if topic is None and error:
-                        # Gemini forgot the topic line. Fall back to
-                        # the best guess from the error name.
-                        topic = ERROR_TO_TOPIC.get(error)
-                    if error:
-                        row_id = add_attempt(
-                            db,
-                            "Maya",
-                            student_work.strip(),
-                            error,
-                            topic=topic,
-                            correct=0,
-                            hints_needed=1,
-                        )
-                        st.session_state["last_saved_id"] = row_id
-                        st.session_state["last_saved_error"] = error
-                        st.session_state["last_saved_problem"] = student_work.strip()
-                        st.session_state["last_saved_topic"] = topic
-                        st.success(f"Saved by itself: {error}.")
-                    else:
-                        # No error means the work was right. A
-                        # success is saved too, with its topic, so
-                        # the scoreboard sees the win.
-                        row_id = add_attempt(
-                            db,
-                            "Maya",
-                            student_work.strip(),
-                            "none — got it right",
-                            topic=topic,
-                            correct=1,
-                            hints_needed=0,
-                        )
-                        st.session_state["last_saved_id"] = row_id
-                        st.session_state["last_saved_error"] = "none — got it right"
-                        st.session_state["last_saved_problem"] = student_work.strip()
-                        st.session_state["last_saved_topic"] = topic
-                        st.success("Saved by itself: correct.")
-                except Exception as e:
-                    st.error(f"Gemini could not answer: {e}")
-
-# The checker step: if Gemini named the wrong error, fix the last
-# saved row here. The counts move with the fix.
-if st.session_state.get("last_saved_id"):
-    st.subheader("Check the saved error")
-    st.write(f'Last saved as: {st.session_state["last_saved_error"]}')
-    fix_choice = st.selectbox(
-        "If that label is wrong, pick the right one:",
-        COMMON_ERRORS,
-        key="fix_choice",
-    )
-    if st.button("Fix saved error"):
-        new_error = fix_choice
-        fix_attempt(db, st.session_state["last_saved_id"], new_error)
-        st.session_state["last_saved_error"] = new_error
-        st.success(f"Fixed. That attempt now counts as: {new_error}.")
-    # Signal one, first half: if the student gets it right after
-    # this hint, save that success. One hint was needed, and the
-    # scoreboard can now see the win, not only the miss.
-    if st.button("They got it right after this hint"):
-        add_attempt(
-            db,
-            "Maya",
-            st.session_state.get("last_saved_problem", ""),
-            st.session_state.get("last_saved_error", ""),
-            topic=st.session_state.get("last_saved_topic"),
-            correct=1,
-            hints_needed=1,
-        )
-        st.success("Saved as a success: got it right after 1 hint.")
-
-st.header("Add an attempt")
-st.write(
-    "The old way still works. Use it when there is no hint to ask "
-    "for, or to record a success. A success counts too: it is how "
-    "the scoreboard knows the student is improving."
-)
-student = st.text_input("Student", value="Maya")
-problem = st.text_input("Problem", placeholder="e.g. derivative of cos x")
-topic_choice = st.selectbox("Topic", TOPICS)
-result_choice = st.radio(
-    "How did it go?",
-    ["Got it wrong", "Got it right"],
-    horizontal=True,
-)
-hints_needed = st.number_input(
-    "Hints needed before getting it right",
-    min_value=0,
-    max_value=5,
-    value=0 if result_choice == "Got it right" else 1,
-    help="0 means no hint at all. A student who gets it right only after 3 hints is still struggling, even with no mistake to count.",
-)
-error_choice = None
-error_other = ""
-if result_choice == "Got it wrong":
-    # Only ask what went wrong when something went wrong.
-    error_choice = st.selectbox("What went wrong?", COMMON_ERRORS)
-    if error_choice == "Other (type it below)":
-        error_other = st.text_input("Other error", placeholder="e.g. forgot the chain rule")
-
-if st.button("Save attempt"):
-    error = error_other.strip() if error_choice == "Other (type it below)" else error_choice
-    if not problem.strip():
-        st.warning("Write the problem first, so the row means something later.")
-    elif result_choice == "Got it wrong" and not error:
-        st.warning("Pick an error, or type one in.")
-    else:
-        add_attempt(
-            db,
-            student.strip() or "Maya",
-            problem.strip(),
-            error if result_choice == "Got it wrong" else "none — got it right",
-            topic=topic_choice,
-            correct=1 if result_choice == "Got it right" else 0,
-            hints_needed=int(hints_needed),
-        )
-        st.success("Saved.")
-
-st.header("Scoreboard")
-st.write("One page per student: each topic, how many tries, how many right, and the trend.")
-students = [row[0] for row in db.execute("SELECT DISTINCT student FROM attempts").fetchall()]
-score_student = st.selectbox("Student", students or ["Maya"])
-board = scoreboard(db, score_student)
-st.write(focus_next(board))
-for topic, total, right, share, trend in board:
-    st.write(f"{topic}: {right} right out of {total} ({share:.0%}). {trend}.")
-# Signal one, second half: the average hints on successes. A high
-# number means the student leans on hints even when they get there.
-hint_rows = db.execute(
-    "SELECT AVG(hints_needed) FROM attempts WHERE student = ? AND correct = 1",
-    (score_student,),
+# The numbers at a glance, across the top.
+total_attempts = db.execute("SELECT COUNT(*) FROM attempts").fetchone()[0]
+total_right = db.execute(
+    "SELECT COUNT(*) FROM attempts WHERE correct = 1"
 ).fetchone()[0]
-if hint_rows is None:
-    st.write("No successes saved yet, so hints-before-right has nothing to average.")
-else:
-    st.write(f"On the work they got right, they needed {hint_rows:.1f} hints on average.")
-
-st.header("What keeps coming back")
-shapes = get_error_shapes(db)
-for error, count in get_counts(db):
-    problems = shapes.get(error, 1)
-    if count >= 3:
-        # Three times is the line: "you missed this" has to become
-        # "you missed this again".
-        st.error(f"{error}: {count} times. This is the pattern.")
-        st.write("This is the tweak they keep missing.")
-        st.write("This is the knowledge to strengthen.")
-    elif count == 2:
-        st.warning(f"{error}: {count} times. Watch this one, it came back.")
-    else:
-        st.info(f"{error}: {count} time. New so far.")
-    if problems >= 2:
-        st.write(f"Same error on {problems} different problems, so it is coming back in new forms.")
-
-st.header("All attempts")
-rows = get_attempts(db)
-st.dataframe(
-    [
-        {
-            "Student": s,
-            "Problem": p,
-            "Error": e,
-            "Topic": t or "Not tagged yet",
-            "Right?": "Yes" if c else "No",
-            "Hints": h,
-            "Day": d,
-        }
-        for s, p, e, d, t, c, h in rows
-    ],
-    width="stretch",
+patterns = sum(1 for _, count in get_counts(db) if count >= 3)
+students_count = db.execute(
+    "SELECT COUNT(DISTINCT student) FROM attempts"
+).fetchone()[0]
+m1, m2, m3, m4 = st.columns(4)
+m1.metric("Attempts saved", total_attempts)
+m2.metric(
+    "Got right",
+    f"{total_right} of {total_attempts}",
+    f"{(total_right / total_attempts):.0%}" if total_attempts else None,
 )
+m3.metric("Patterns flagged", patterns)
+m4.metric("Students", students_count)
 
-st.caption("Saved in skillarc_tracker.db, next to this file. The rows stay there. Days are Davidson time.")
+left, right = st.columns([1.1, 1], gap="large")
+
+with left:
+    with st.container(border=True):
+        section_title("Ask Gemini for a hint", "#5a8cd6", "rgba(90,140,214,0.12)")
+        st.caption(
+            "Type in the student's work. Gemini answers with a hint, names the "
+            "error, and the app saves the attempt by itself. You stay the checker."
+        )
+        flash = st.session_state.pop("flash", None)
+        if flash:
+            st.success(flash)
+        if not GENAI_AVAILABLE:
+            st.warning(
+                "The Gemini step needs one more install. In Terminal, run: "
+                "pip3 install google-genai — then restart the app."
+            )
+        else:
+            api_key = os.environ.get("GEMINI_API_KEY") or ""
+            if api_key:
+                st.caption("Key found.")
+            else:
+                api_key = st.text_input(
+                    "Gemini API key",
+                    type="password",
+                    help="Paste your key here. It is only used while the app runs, never saved. Get a free key at https://aistudio.google.com",
+                )
+            student_work = st.text_area(
+                "Student work", placeholder="e.g. d/dx sin(x²) = cos(x²)"
+            )
+            temperature = st.slider(
+                "Temperature",
+                0.0,
+                1.0,
+                0.0,
+                0.1,
+                help="0 is steady and predictable. 1 is varied and surprising. Try the same work at 0 and at 1 and watch the answer change.",
+            )
+            if st.button("Get a hint from Gemini", type="primary"):
+                if not api_key:
+                    st.warning("Add your API key first. Get a free one at https://aistudio.google.com")
+                elif not student_work.strip():
+                    st.warning("Write the student work first, so Gemini has something to look at.")
+                else:
+                    with st.spinner("Asking Gemini..."):
+                        try:
+                            answer = get_hint(api_key, student_work.strip(), temperature)
+                            hint, error, topic = split_hint_and_record(answer)
+                            st.session_state["last_hint"] = hint
+                            if topic is None and error:
+                                # Gemini forgot the topic line. Fall back to
+                                # the best guess from the error name.
+                                topic = ERROR_TO_TOPIC.get(error)
+                            if error:
+                                row_id = add_attempt(
+                                    db,
+                                    "Maya",
+                                    student_work.strip(),
+                                    error,
+                                    topic=topic,
+                                    correct=0,
+                                    hints_needed=1,
+                                )
+                                st.session_state["last_saved_id"] = row_id
+                                st.session_state["last_saved_error"] = error
+                                st.session_state["last_saved_problem"] = student_work.strip()
+                                st.session_state["last_saved_topic"] = topic
+                                st.session_state["flash"] = f"Saved by itself: {error}."
+                            else:
+                                # No error means the work was right. A
+                                # success is saved too, with its topic, so
+                                # the scoreboard sees the win.
+                                row_id = add_attempt(
+                                    db,
+                                    "Maya",
+                                    student_work.strip(),
+                                    "none — got it right",
+                                    topic=topic,
+                                    correct=1,
+                                    hints_needed=0,
+                                )
+                                st.session_state["last_saved_id"] = row_id
+                                st.session_state["last_saved_error"] = "none — got it right"
+                                st.session_state["last_saved_problem"] = student_work.strip()
+                                st.session_state["last_saved_topic"] = topic
+                                st.session_state["flash"] = "Saved by itself: correct."
+                            # Redraw the page, so the numbers at the
+                            # top and the dashboard on the right
+                            # already include this attempt.
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"Gemini could not answer: {e}")
+            if st.session_state.get("last_hint"):
+                st.write(st.session_state["last_hint"])
+
+        # The checker step: if Gemini named the wrong error, fix
+        # the last saved row here. The counts move with the fix.
+        if st.session_state.get("last_saved_id"):
+            st.subheader("Check the saved error")
+            st.write(f'Last saved as: {st.session_state["last_saved_error"]}')
+            fix_choice = st.selectbox(
+                "If that label is wrong, pick the right one:",
+                COMMON_ERRORS,
+                key="fix_choice",
+            )
+            c1, c2 = st.columns(2)
+            if c1.button("Fix saved error"):
+                fix_attempt(db, st.session_state["last_saved_id"], fix_choice)
+                st.session_state["last_saved_error"] = fix_choice
+                st.session_state["flash"] = f"Fixed. That attempt now counts as: {fix_choice}."
+                st.rerun()
+            # Signal one, first half: if the student gets it right
+            # after this hint, save that success. One hint was
+            # needed, and the scoreboard can now see the win.
+            if c2.button("They got it right after this hint"):
+                add_attempt(
+                    db,
+                    "Maya",
+                    st.session_state.get("last_saved_problem", ""),
+                    st.session_state.get("last_saved_error", ""),
+                    topic=st.session_state.get("last_saved_topic"),
+                    correct=1,
+                    hints_needed=1,
+                )
+                st.session_state["flash"] = "Saved as a success: got it right after 1 hint."
+                st.rerun()
+
+with right:
+    with st.container(border=True):
+        section_title("Scoreboard", "#3fae8a", "rgba(63,174,138,0.12)")
+        st.caption("Each topic, how many tries, how many right, and the trend.")
+        students = [row[0] for row in db.execute("SELECT DISTINCT student FROM attempts").fetchall()]
+        score_student = st.selectbox("Student", students or ["Maya"])
+        board = scoreboard(db, score_student)
+        banner(focus_next(board), "focus")
+        for topic, total, right_count, share, trend in board:
+            st.write(f"**{topic}** — {right_count} right out of {total} ({share:.0%}). {trend}.")
+            st.progress(share)
+        # Signal one, second half: the average hints on
+        # successes. A high number means the student leans on
+        # hints even when they get there.
+        hint_rows = db.execute(
+            "SELECT AVG(hints_needed) FROM attempts WHERE student = ? AND correct = 1",
+            (score_student,),
+        ).fetchone()[0]
+        if hint_rows is None:
+            st.write("No successes saved yet, so hints-before-right has nothing to average.")
+        else:
+            st.write(f"On the work they got right, they needed {hint_rows:.1f} hints on average.")
+
+    with st.container(border=True):
+        section_title("What keeps coming back", "#dea84a", "rgba(222,168,74,0.12)")
+        shapes = get_error_shapes(db)
+        for error, count in get_counts(db):
+            problems = shapes.get(error, 1)
+            if count >= 3:
+                # Three times is the line: "you missed this" has
+                # to become "you missed this again".
+                banner(f"{error}: {count} times. This is the pattern.", "pattern")
+                st.write("This is the tweak they keep missing. This is the knowledge to strengthen.")
+            elif count == 2:
+                banner(f"{error}: {count} times. Watch this one, it came back.", "watch")
+            else:
+                banner(f"{error}: {count} time. New so far.", "new")
+            if problems >= 2:
+                st.caption(f"Same error on {problems} different problems, so it is coming back in new forms.")
+
+below_left, below_right = st.columns([1, 1.4], gap="large")
+
+with below_left:
+    with st.container(border=True):
+        section_title("Add an attempt", "#9a7fd4", "rgba(154,127,212,0.12)")
+        st.caption(
+            "The old way still works. Use it when there is no hint to ask "
+            "for, or to record a success."
+        )
+        student = st.text_input("Student", value="Maya")
+        problem = st.text_input("Problem", placeholder="e.g. derivative of cos x")
+        topic_choice = st.selectbox("Topic", TOPICS)
+        result_choice = st.radio(
+            "How did it go?",
+            ["Got it wrong", "Got it right"],
+            horizontal=True,
+        )
+        hints_needed = st.number_input(
+            "Hints needed before getting it right",
+            min_value=0,
+            max_value=5,
+            value=0 if result_choice == "Got it right" else 1,
+            help="0 means no hint at all. A student who gets it right only after 3 hints is still struggling, even with no mistake to count.",
+        )
+        error_choice = None
+        error_other = ""
+        if result_choice == "Got it wrong":
+            # Only ask what went wrong when something went wrong.
+            error_choice = st.selectbox("What went wrong?", COMMON_ERRORS)
+            if error_choice == "Other (type it below)":
+                error_other = st.text_input("Other error", placeholder="e.g. forgot the chain rule")
+
+        if st.button("Save attempt"):
+            error = error_other.strip() if error_choice == "Other (type it below)" else error_choice
+            if not problem.strip():
+                st.warning("Write the problem first, so the row means something later.")
+            elif result_choice == "Got it wrong" and not error:
+                st.warning("Pick an error, or type one in.")
+            else:
+                add_attempt(
+                    db,
+                    student.strip() or "Maya",
+                    problem.strip(),
+                    error if result_choice == "Got it wrong" else "none — got it right",
+                    topic=topic_choice,
+                    correct=1 if result_choice == "Got it right" else 0,
+                    hints_needed=int(hints_needed),
+                )
+                st.session_state["flash"] = "Saved."
+                st.rerun()
+
+with below_right:
+    with st.container(border=True):
+        section_title("All attempts", "#8a94a6", "rgba(138,148,166,0.12)")
+        rows = get_attempts(db)
+        st.dataframe(
+            [
+                {
+                    "Student": s,
+                    "Problem": p,
+                    "Error": e,
+                    "Topic": t or "Not tagged yet",
+                    "Right?": "Yes" if c else "No",
+                    "Hints": h,
+                    "Day": d,
+                }
+                for s, p, e, d, t, c, h in rows
+            ],
+            width="stretch",
+            height=320,
+        )
+        st.caption("Saved in skillarc_tracker.db, next to this file. The rows stay there. Days are Davidson time.")
+
 db.close()
